@@ -1,0 +1,297 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --bg: #08080B;
+  --char: #141419;
+  --char2: #1B1B23;
+  --red: #EF233C;
+  --blue: #2563EB;
+  --blue-bright: #3B82F6;
+  --line: rgba(255, 255, 255, 0.12);
+  --r: 16px;
+  --wrap: 1240px;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: #F7F7FA;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: #F7F7FA;
+    overflow-x: hidden;
+  }
+
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    line-height: 0.92;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle film grain texture across hero edges */
+.hng-grain {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.55'/></svg>");
+  opacity: 0.055;
+}
+
+/* Light bottom vignette keeping the center & right 3D studio video crystal clear */
+.hng-hero-shade {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 8, 11, 0.25) 0%,
+    rgba(8, 8, 11, 0) 35%,
+    rgba(8, 8, 11, 0) 76%,
+    rgba(8, 8, 11, 0.88) 96%,
+    #08080B 100%
+  );
+}
+
+/* Atmospheric corner glow CTA band */
+.hng-cta-band {
+  background:
+    radial-gradient(60% 90% at 15% 15%, rgba(239, 35, 60, 0.20), transparent 60%),
+    radial-gradient(60% 90% at 88% 85%, rgba(37, 99, 235, 0.22), transparent 60%),
+    #0E1016;
+}
+
+/* Rising hero headline lines */
+@keyframes hng-rise {
+  from {
+    transform: translateY(108%);
+    opacity: 0.15;
+  }
+  to {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+}
+
+.hng-rise-1 {
+  animation: hng-rise 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hng-rise-2 {
+  transform: translateY(108%);
+  animation: hng-rise 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+
+/* Scroll indicator vertical bar animation */
+@keyframes hng-scroll-bar {
+  0% {
+    transform: translateY(0);
+    opacity: 0.95;
+  }
+  70% {
+    transform: translateY(14px);
+    opacity: 0.2;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 0.95;
+  }
+}
+
+.hng-scroll-dot {
+  animation: hng-scroll-bar 1.8s ease-in-out infinite;
+}
+
+/* Seamless infinite horizontal partner marquee */
+@keyframes hng-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.hng-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: hng-marquee 34s linear infinite;
+}
+
+.hng-marquee-wrap:hover .hng-marquee-track,
+.hng-marquee-wrap:focus-within .hng-marquee-track {
+  animation-play-state: paused;
+}
+
+/* Kinetic button styles matching vishion-labs.ai.studio with full curved contour */
+.kinetic-btn {
+  --mx: 50%;
+  --my: 50%;
+  isolation: isolate;
+  will-change: transform;
+  justify-content: center;
+  align-items: center;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.26s cubic-bezier(0.77, 0, 0.175, 1);
+  display: inline-flex;
+  position: relative;
+  overflow: hidden;
+}
+
+.kinetic-btn-fill {
+  z-index: 0;
+  will-change: transform;
+  transition: transform 0.36s cubic-bezier(0.77, 0, 0.175, 1);
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform: translateY(118%) skewY(4deg);
+}
+
+.kinetic-btn:hover .kinetic-btn-fill,
+.kinetic-btn:focus-visible .kinetic-btn-fill {
+  transform: translateY(0%) skewY(0deg) scale(1.03);
+}
+
+.kinetic-btn-glow {
+  z-index: 1;
+  opacity: 0;
+  background: radial-gradient(110px circle at var(--mx) var(--my), #ffffff3d, transparent 70%);
+  pointer-events: none;
+  transition: opacity 0.18s;
+  position: absolute;
+  inset: 0px;
+}
+
+.kinetic-btn:hover .kinetic-btn-glow {
+  opacity: 1;
+}
+
+.kinetic-label-track {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.kinetic-label-primary,
+.kinetic-label-clone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition: transform 0.3s cubic-bezier(0.77, 0, 0.175, 1);
+  will-change: transform;
+}
+
+.kinetic-label-primary {
+  transform: translateY(0%);
+}
+
+.kinetic-label-clone {
+  position: absolute;
+  inset: 0;
+  transform: translateY(115%);
+}
+
+.kinetic-btn:hover .kinetic-label-primary,
+.kinetic-btn:focus-visible .kinetic-label-primary {
+  transform: translateY(-115%);
+}
+
+.kinetic-btn:hover .kinetic-label-clone,
+.kinetic-btn:focus-visible .kinetic-label-clone {
+  transform: translateY(0%);
+}
+
+/* Fallback kinetic character transitions for standalone KineticLabel if needed */
+.kinetic-char-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  line-height: 1.15;
+}
+
+.kinetic-char {
+  display: inline-block;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s;
+}
+
+.kinetic-char-hover {
+  position: absolute;
+  inset: 0;
+  transform: translate3d(0, 115%, 0);
+  opacity: 0;
+}
+
+.group:hover .kinetic-char-primary,
+.group:focus-visible .kinetic-char-primary {
+  transform: translate3d(0, -115%, 0);
+  opacity: 0;
+}
+
+.group:hover .kinetic-char-hover,
+.group:focus-visible .kinetic-char-hover {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #08080B;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ef233c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hng-rise-1,
+  .hng-rise-2 {
+    animation: none;
+    transform: none;
+  }
+  .hng-scroll-dot,
+  .hng-marquee-track {
+    animation: none;
+  }
+  .kinetic-btn,
+  .kinetic-btn-fill,
+  .kinetic-label-primary,
+  .kinetic-label-clone,
+  .kinetic-char {
+    transition: none !important;
+    transform: none !important;
+  }
+}

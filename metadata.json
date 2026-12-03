@@ -1,0 +1,6 @@
+{
+  "name": "Vishion Labs",
+  "description": "Futuristic 3D scroll-driven website for Vishion Labs, a social media management and high-velocity creative production agency.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

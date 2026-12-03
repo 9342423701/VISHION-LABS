@@ -1,0 +1,1882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VISHION LABS — 3D Interactive Studio</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter, Orbitron & Rajdhani for full tech aesthetic -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Orbitron:wght@600;700;800&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            background-color: #030508;
+            color: #ffffff;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: #00f0ff #030508;
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #030508;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: linear-gradient(180deg, #00f0ff, #ffffff, #ff003c);
+            border-radius: 3px;
+        }
+
+        /* Outer Theater Backdrop */
+        #viewport-stage {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background:
+                radial-gradient(circle at 22% 45%, rgba(0, 240, 255, 0.08) 0%, transparent 52%),
+                radial-gradient(circle at 78% 55%, rgba(255, 0, 60, 0.08) 0%, transparent 52%),
+                #030508;
+            padding: 10px;
+        }
+
+        /* Strict Centered 16:9 Studio Viewport Container */
+        #aspect-frame {
+            position: relative;
+            width: min(100%, calc((100vh - 20px) * (16 / 9)));
+            aspect-ratio: 16 / 9;
+            background: #030508;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid rgba(0, 240, 255, 0.22);
+            box-shadow:
+                0 30px 95px rgba(0, 0, 0, 0.96),
+                0 0 48px rgba(0, 240, 255, 0.12),
+                inset 0 0 28px rgba(255, 0, 60, 0.06);
+        }
+
+        #studio-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            pointer-events: auto;
+        }
+
+        /* Subtle Futuristic Scanline & Vignette Overlay */
+        #scanline-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at center, transparent 58%, rgba(3, 5, 8, 0.55) 100%),
+                repeating-linear-gradient(
+                    0deg,
+                    rgba(255, 255, 255, 0.014) 0px,
+                    rgba(255, 255, 255, 0.014) 1px,
+                    transparent 1px,
+                    transparent 3px
+                );
+        }
+
+        /* 400vh Scroll Scrubbing Track */
+        #scroll-track {
+            position: relative;
+            width: 100%;
+            height: 400vh;
+            z-index: 2;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Strict Centered 16:9 Studio Stage (Clean Screen - All HUD/Buttons/Text Removed) -->
+    <div id="viewport-stage">
+        <div id="aspect-frame">
+            <!-- WebGL Canvas -->
+            <canvas id="studio-canvas"></canvas>
+
+            <!-- Futuristic Scanline & Cinema Vignette -->
+            <div id="scanline-overlay"></div>
+        </div>
+    </div>
+
+    <!-- Scrollable Timeline Track -->
+    <div id="scroll-track"></div>
+
+    <!-- Three.js Core (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // ============================================================================
+        // VISHION LABS — ULTRA-POLISHED FUTURISTIC 16:9 CYBER-STUDIO ENGINE
+        // Palette: Obsidian (#030508), Electric Cyan (#00f0ff), Crimson (#ff003c), White (#ffffff)
+        // ============================================================================
+        const aspectFrame = document.getElementById('aspect-frame');
+        const canvas = document.getElementById('studio-canvas');
+
+        const state = {
+            targetProgress: 0,
+            smoothProgress: 0,
+            autoPlay: true,
+            autoPlaySpeed: 0.25, // Completes full 0% -> 100% transition in exactly 4.0 seconds
+            elapsedTime: 0,
+            clock: new THREE.Clock(),
+            isDragging: false,
+            previousMouse: { x: 0, y: 0 },
+            cameraOrbit: { theta: 0, phi: 0.02 },
+            targetOrbit: { theta: 0, phi: 0.02 },
+            pointerParallax: { x: 0, y: 0 }
+        };
+
+        let scene, camera, renderer;
+        let studioLights = [];
+        let brandGroup, cameraLensIrisGroup, cameraLensDiagnosticRing, cameraLensObject;
+        let laserScanBar, laserScanMat, lensPulseRing, lensPulseMat;
+        let brandCharacters = [];
+        let techMarkers = [];
+        let holoBrackets = [];
+        let dustParticles, ambientLight, rimLightBlue, rimLightRed, rightStageKeyLight, backWallRimBar, stageTelemetryRing;
+
+        const lerp = (a, b, t) => a + (b - a) * t;
+        const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+        const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+        const easeOutBack = (t) => {
+            const c1 = 1.70158;
+            const c3 = c1 + 1;
+            return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+        };
+        const easeInOutCubic = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        /**
+         * Realistic Silver Dimpled Commercial Strobe Umbrella Lining Texture
+         */
+        function createHolographicHexReflectorTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            const grad = ctx.createRadialGradient(256, 256, 12, 256, 256, 260);
+            grad.addColorStop(0, '#ffffff');
+            grad.addColorStop(0.45, '#e2e8f0');
+            grad.addColorStop(0.82, '#cbd5e1');
+            grad.addColorStop(1, '#64748b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Realistic woven silver ripstop & dimpled metallic emboss pattern
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+            ctx.lineWidth = 1;
+            const step = 8;
+            for (let x = 0; x <= 512; x += step) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, 512);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= 512; y += step) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(512, y);
+                ctx.stroke();
+            }
+
+            // Specular metallic dimples for realistic photographic bounce
+            for (let x = 4; x < 512; x += 16) {
+                for (let y = 4; y < 512; y += 16) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Concentric fabric panel stitching seams
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+            ctx.lineWidth = 1.4;
+            [75, 150, 225].forEach(rad => {
+                ctx.beginPath();
+                ctx.arc(256, 256, rad, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 3);
+            return tex;
+        }
+
+        /**
+         * Realistic Commercial Studio Matte-Polished Concrete & Gaff-Tape Grid Floor Texture
+         */
+        function createCyberFloorTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = '#05070b';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Subtle realistic polished concrete micro-grain
+            for (let i = 0; i < 2200; i++) {
+                const gx = Math.random() * 512;
+                const gy = Math.random() * 512;
+                const alpha = Math.random() * 0.035;
+                ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.fillRect(gx, gy, 2, 2);
+            }
+
+            // Subtle studio expansion joint tiles
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+            ctx.lineWidth = 1.2;
+            const mainStep = 128;
+            for (let i = 0; i <= 512; i += mainStep) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i, 512);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(0, i);
+                ctx.lineTo(512, i);
+                ctx.stroke();
+            }
+
+            // Studio stage gaffer-tape markers in blue & red
+            for (let x = 128; x <= 384; x += 128) {
+                for (let y = 128; y <= 384; y += 128) {
+                    ctx.strokeStyle = ((x + y) % 256 === 0)
+                        ? 'rgba(0, 240, 255, 0.25)'
+                        : 'rgba(255, 0, 60, 0.22)';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(x - 5, y);
+                    ctx.lineTo(x + 5, y);
+                    ctx.moveTo(x, y - 5);
+                    ctx.lineTo(x, y + 5);
+                    ctx.stroke();
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(14, 14);
+            return tex;
+        }
+
+        /**
+         * Soft Radial Glow Sprite Texture for Floor Reflection Pools & Lens Halo
+         */
+        function createRadialGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createRadialGradient(128, 128, 4, 128, 128, 124);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+            grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.42)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
+            return new THREE.CanvasTexture(c);
+        }
+
+        /**
+         * Hyper-Realistic Commercial Studio 16-Rib Parabolic Umbrella & Strobe Rig
+         * Positioned cleanly at the left and right edges of the 16:9 viewport
+         */
+        function createFuturisticUmbrellaRig(config, reflectorTex, glowTex) {
+            const rigGroup = new THREE.Group();
+            rigGroup.position.copy(config.basePos);
+
+            const anodizedBlackMat = new THREE.MeshStandardMaterial({
+                color: 0x0c0f14,
+                roughness: 0.34,
+                metalness: 0.82
+            });
+            const stainlessChromeMat = new THREE.MeshStandardMaterial({
+                color: 0xe2e8f0,
+                roughness: 0.16,
+                metalness: 0.96
+            });
+            const rubberMat = new THREE.MeshStandardMaterial({
+                color: 0x050608,
+                roughness: 0.85,
+                metalness: 0.1
+            });
+            const statusLedMat = new THREE.MeshStandardMaterial({
+                color: config.accentHex,
+                emissive: config.accentHex,
+                emissiveIntensity: 1.1,
+                roughness: 0.2,
+                metalness: 0.5
+            });
+
+            // 1. Realistic Heavy-Duty C-Stand / Air-Cushioned Studio Tripod Base + Sandbag
+            const lowerCollar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.075, 0.085, 0.14, 20),
+                anodizedBlackMat
+            );
+            lowerCollar.position.y = 0.26;
+            rigGroup.add(lowerCollar);
+
+            const upperCollar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.068, 0.068, 0.09, 20),
+                anodizedBlackMat
+            );
+            upperCollar.position.y = 0.68;
+            rigGroup.add(upperCollar);
+
+            for (let i = 0; i < 3; i++) {
+                const ang = (i / 3) * Math.PI * 2 + 0.52;
+                const legPivot = new THREE.Group();
+                legPivot.rotation.y = ang;
+
+                // Primary tubular steel tripod leg
+                const legTube = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.022, 0.022, 0.96, 12),
+                    anodizedBlackMat
+                );
+                legTube.position.set(0.38, 0.34, 0);
+                legTube.rotation.z = 0.86;
+                legPivot.add(legTube);
+
+                // Lower spreader twin brace strut
+                const spreader = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.014, 0.014, 0.54, 10),
+                    stainlessChromeMat
+                );
+                spreader.position.set(0.28, 0.24, 0);
+                spreader.rotation.z = -1.45;
+                legPivot.add(spreader);
+
+                // Non-slip rubber studio foot cap
+                const rubberFoot = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.036, 0.044, 0.06, 12),
+                    rubberMat
+                );
+                rubberFoot.position.set(0.74, 0.03, 0);
+                legPivot.add(rubberFoot);
+
+                rigGroup.add(legPivot);
+            }
+
+            // Realistic Draped Studio Saddle Sandbag on Base Leg
+            const sandbagGroup = new THREE.Group();
+            sandbagGroup.position.set(0.24, 0.26, 0.14);
+            sandbagGroup.rotation.y = 0.5;
+            const pouchGeo = new THREE.BoxGeometry(0.26, 0.11, 0.18);
+            const pouch1 = new THREE.Mesh(pouchGeo, rubberMat);
+            pouch1.position.set(0, -0.02, 0.08);
+            pouch1.rotation.x = 0.35;
+            const pouch2 = new THREE.Mesh(pouchGeo, rubberMat);
+            pouch2.position.set(0, -0.02, -0.08);
+            pouch2.rotation.x = -0.35;
+            sandbagGroup.add(pouch1, pouch2);
+            rigGroup.add(sandbagGroup);
+
+            // 2. Multi-Section Air-Cushioned Telescopic Riser Column with T-Handle Locking Knobs
+            const stage1Height = config.standHeight * 0.48;
+            const lowerRiser = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.044, 0.048, stage1Height, 20),
+                anodizedBlackMat
+            );
+            lowerRiser.position.y = 0.25 + stage1Height * 0.5;
+            lowerRiser.castShadow = true;
+            rigGroup.add(lowerRiser);
+
+            const upperRiser = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.030, 0.036, config.standHeight * 0.54, 20),
+                stainlessChromeMat
+            );
+            upperRiser.position.y = config.standHeight * 0.73;
+            rigGroup.add(upperRiser);
+
+            // Coiled Studio Power Cord spiraling down the stand
+            const cablePoints = [];
+            const turns = 7;
+            for (let i = 0; i <= 48; i++) {
+                const t = i / 48;
+                const angle = t * Math.PI * 2 * turns;
+                const r = 0.068;
+                cablePoints.push(new THREE.Vector3(
+                    Math.cos(angle) * r,
+                    0.35 + t * (config.standHeight - 0.45),
+                    Math.sin(angle) * r
+                ));
+            }
+            const cableCurve = new THREE.CatmullRomCurve3(cablePoints);
+            const cableMesh = new THREE.Mesh(
+                new THREE.TubeGeometry(cableCurve, 64, 0.008, 6, false),
+                rubberMat
+            );
+            rigGroup.add(cableMesh);
+
+            // Realistic Locking Clamps & T-Knobs
+            const levRings = [];
+            [0.44, 0.72, 0.94].forEach((ratio, idx) => {
+                const collarGroup = new THREE.Group();
+                collarGroup.position.y = config.standHeight * ratio;
+
+                const clampBody = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.056 - idx * 0.006, 0.056 - idx * 0.006, 0.08, 16),
+                    anodizedBlackMat
+                );
+                collarGroup.add(clampBody);
+
+                // T-Knob screw handle
+                const knobStem = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.01, 0.01, 0.06, 8),
+                    stainlessChromeMat
+                );
+                knobStem.rotation.z = Math.PI / 2;
+                knobStem.position.x = 0.065;
+                collarGroup.add(knobStem);
+
+                const knobWing = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.016, 0.075, 0.024),
+                    anodizedBlackMat
+                );
+                knobWing.position.x = 0.095;
+                collarGroup.add(knobWing);
+
+                // Subtle power status LED indicator ring
+                const ledRing = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.058 - idx * 0.006, 0.006, 8, 20),
+                    statusLedMat
+                );
+                ledRing.rotation.x = Math.PI / 2;
+                collarGroup.add(ledRing);
+
+                rigGroup.add(collarGroup);
+                levRings.push({ mesh: collarGroup, baseY: config.standHeight * ratio, phase: idx * 1.3 });
+            });
+
+            // 3. Realistic Studio Tilt Bracket & Profoto/Broncolor-Style Monolight Strobe Head
+            const headPivot = new THREE.Group();
+            headPivot.position.y = config.standHeight;
+            rigGroup.add(headPivot);
+
+            // Swivel receiver mount & ratcheting tilt lock handle
+            const mountBlock = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.048, 0.048, 0.16, 16),
+                anodizedBlackMat
+            );
+            headPivot.add(mountBlock);
+
+            const ratchetLever = new THREE.Mesh(
+                new THREE.BoxGeometry(0.022, 0.14, 0.035),
+                anodizedBlackMat
+            );
+            ratchetLever.position.set(0.075, -0.02, 0);
+            ratchetLever.rotation.z = -0.35;
+            headPivot.add(ratchetLever);
+
+            // Heavy-duty cylindrical studio strobe housing
+            const strobeBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.145, 0.145, 0.48, 28),
+                anodizedBlackMat
+            );
+            strobeBody.rotation.x = Math.PI / 2;
+            strobeBody.position.set(0, 0.16, 0.06);
+            strobeBody.castShadow = true;
+            headPivot.add(strobeBody);
+
+            // Rear grab handle & LED power display panel on strobe head
+            const rearHandle = new THREE.Mesh(
+                new THREE.TorusGeometry(0.085, 0.014, 10, 20, Math.PI),
+                rubberMat
+            );
+            rearHandle.rotation.y = Math.PI / 2;
+            rearHandle.position.set(0, 0.16, -0.18);
+            headPivot.add(rearHandle);
+
+            // Accent brand trim ring around strobe body
+            const rearStatusRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.147, 0.009, 10, 28),
+                statusLedMat
+            );
+            rearStatusRing.position.set(0, 0.16, -0.08);
+            headPivot.add(rearStatusRing);
+
+            // Front modifier speedring mount
+            const frontEmitterRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.146, 0.014, 12, 32),
+                stainlessChromeMat
+            );
+            frontEmitterRing.position.set(0, 0.16, 0.29);
+            headPivot.add(frontEmitterRing);
+
+            // Realistic Frosted Pyrex Glass Dome & Xenon Flash Tube
+            const bulbMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: config.beamHex,
+                emissiveIntensity: 0,
+                roughness: 0.08,
+                metalness: 0.1
+            });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.118, 24, 18), bulbMat);
+            bulb.position.set(0, 0.16, 0.32);
+            headPivot.add(bulb);
+
+            // 4. Realistic 16-Rib Deep Parabolic Studio Umbrella Reflector
+            const umbGroup = new THREE.Group();
+            umbGroup.position.set(0, 0.16, 0.04);
+            headPivot.add(umbGroup);
+
+            // Chrome center umbrella shaft sliding into strobe umbrella receptor
+            const shaft = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.011, 0.011, 1.08, 14),
+                stainlessChromeMat
+            );
+            shaft.rotation.x = Math.PI / 2;
+            shaft.position.z = 0.04;
+            umbGroup.add(shaft);
+
+            // Exterior umbrella ferule tip
+            const finial = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.012, 0.028, 0.12, 14),
+                stainlessChromeMat
+            );
+            finial.rotation.x = Math.PI / 2;
+            finial.position.z = -0.52;
+            umbGroup.add(finial);
+
+            // Deep 16-Panel Parabolic Profile
+            const numRibs = 16;
+            const radius = 1.28;
+            const depth = 0.52;
+            const profilePoints = [];
+            const steps = 16;
+            for (let s = 0; s <= steps; s++) {
+                const t = s / steps;
+                const r = t * radius;
+                const z = -depth * (1 - t * t);
+                profilePoints.push(new THREE.Vector2(r, z));
+            }
+
+            // Outer Black Satin Nylon Backing (16 segments, strictly offset -0.020 on Z)
+            const outerGeo = new THREE.LatheGeometry(profilePoints, numRibs);
+            outerGeo.rotateX(Math.PI / 2);
+            const outerMat = new THREE.MeshStandardMaterial({
+                color: 0x06070a,
+                roughness: 0.62,
+                metalness: 0.25,
+                side: THREE.BackSide
+            });
+            const outerCanopy = new THREE.Mesh(outerGeo, outerMat);
+            outerCanopy.position.z = -0.020;
+            outerCanopy.castShadow = true;
+            umbGroup.add(outerCanopy);
+
+            // Inner Silver Dimpled Reflective Bounce Lining (16 segments, offset +0.005 on Z)
+            const innerGeo = new THREE.LatheGeometry(profilePoints, numRibs);
+            innerGeo.rotateX(Math.PI / 2);
+            const innerReflectorMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: reflectorTex,
+                emissive: config.beamHex,
+                emissiveIntensity: 0,
+                roughness: 0.22,
+                metalness: 0.92,
+                side: THREE.FrontSide
+            });
+            const innerCanopy = new THREE.Mesh(innerGeo, innerReflectorMat);
+            innerCanopy.position.z = 0.005;
+            umbGroup.add(innerCanopy);
+
+            // Subtle Rim Binding Edge with Accent Light Catch
+            const rimPoints = [];
+            for (let r = 0; r < numRibs; r++) {
+                const theta = (r / numRibs) * Math.PI * 2;
+                rimPoints.push(new THREE.Vector3(
+                    Math.cos(theta) * radius,
+                    Math.sin(theta) * radius,
+                    0.008
+                ));
+            }
+            const rimCurve = new THREE.CatmullRomCurve3(rimPoints, true, 'catmullrom', 0.02);
+            const rimGeo = new THREE.TubeGeometry(rimCurve, 64, 0.012, 8, true);
+            const rimEdgeMat = new THREE.MeshStandardMaterial({
+                color: config.accentHex,
+                emissive: config.accentHex,
+                emissiveIntensity: 0,
+                roughness: 0.25
+            });
+            const rimEdgeMesh = new THREE.Mesh(rimGeo, rimEdgeMat);
+            umbGroup.add(rimEdgeMesh);
+
+            // 16 Fiberglass Tension Stretcher Ribs & Chrome Runner Ring
+            const runnerCollar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.032, 0.032, 0.08, 16),
+                stainlessChromeMat
+            );
+            runnerCollar.rotation.x = Math.PI / 2;
+            runnerCollar.position.z = -0.20;
+            umbGroup.add(runnerCollar);
+
+            for (let r = 0; r < numRibs; r++) {
+                const theta = (r / numRibs) * Math.PI * 2;
+                const ribEnd = new THREE.Vector3(
+                    Math.cos(theta) * radius * 0.96,
+                    Math.sin(theta) * radius * 0.96,
+                    -0.012
+                );
+                const ribStart = new THREE.Vector3(0, 0, -0.20);
+                const ribVec = new THREE.Vector3().subVectors(ribEnd, ribStart);
+                const ribLen = ribVec.length();
+
+                const rib = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.0042, 0.0042, ribLen, 6),
+                    stainlessChromeMat
+                );
+                rib.position.copy(ribStart).addScaledVector(ribVec, 0.5);
+                rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ribVec.normalize());
+                umbGroup.add(rib);
+            }
+
+            // 5. Realistic Volumetric Studio Light Beam Shader
+            const rayLength = 15.0;
+            const rayGeo = new THREE.CylinderGeometry(1.22, 4.65, rayLength, 48, 1, true);
+            rayGeo.translate(0, -rayLength / 2, 0);
+            rayGeo.rotateX(-Math.PI / 2);
+
+            const rayMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                uniforms: {
+                    uColor: { value: new THREE.Color(config.beamHex) },
+                    uIntensity: { value: 0.0 },
+                    uTime: { value: 0.0 }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    varying vec3 vNormalView;
+                    varying vec3 vViewPos;
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vUv = uv;
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = worldPosition.xyz;
+                        vec4 mvPos = viewMatrix * worldPosition;
+                        vViewPos = -mvPos.xyz;
+                        vNormalView = normalize(normalMatrix * normal);
+                        gl_Position = projectionMatrix * mvPos;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uColor;
+                    uniform float uIntensity;
+                    uniform float uTime;
+                    varying vec2 vUv;
+                    varying vec3 vNormalView;
+                    varying vec3 vViewPos;
+                    varying vec3 vWorldPos;
+
+                    float studioHaze(vec3 p) {
+                        float n = sin(p.x * 1.8 + uTime * 0.7) * cos(p.y * 2.1 - uTime * 0.5) * sin(p.z * 1.6 + uTime * 0.9);
+                        return clamp(0.84 + 0.16 * n, 0.65, 1.1);
+                    }
+
+                    void main() {
+                        vec3 viewDir = normalize(vViewPos);
+                        float fresnel = pow(abs(dot(vNormalView, viewDir)), 2.25);
+
+                        float distFromSource = 1.0 - vUv.y;
+                        float expFalloff = exp(-distFromSource * 2.55) * smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
+
+                        float haze = studioHaze(vWorldPos * 0.55);
+
+                        float alpha = fresnel * expFalloff * haze * uIntensity * 0.19;
+                        gl_FragColor = vec4(uColor, alpha);
+                    }
+                `
+            });
+            const rayCone = new THREE.Mesh(rayGeo, rayMat);
+            rayCone.position.set(0, 0.16, 0.04);
+            rayCone.renderOrder = 1;
+            headPivot.add(rayCone);
+
+            // Inner Core Volumetric Beam
+            const coreRayGeo = new THREE.CylinderGeometry(0.48, 2.25, rayLength * 0.85, 32, 1, true);
+            coreRayGeo.translate(0, -(rayLength * 0.85) / 2, 0);
+            coreRayGeo.rotateX(-Math.PI / 2);
+            const coreRayCone = new THREE.Mesh(coreRayGeo, rayMat);
+            coreRayCone.position.set(0, 0.16, 0.18);
+            coreRayCone.renderOrder = 1;
+            headPivot.add(coreRayCone);
+
+            // 6. Real Three.js SpotLight + Floor Specular Reflection Pool
+            const spotLight = new THREE.SpotLight(config.beamHex, 0, 34, Math.PI * 0.34, 0.65, 1.15);
+            spotLight.position.set(0, 0.16, 0.25);
+            spotLight.target.position.set(0, 0.16, 7.0);
+            spotLight.castShadow = config.castShadow;
+            spotLight.shadow.mapSize.width = 512;
+            spotLight.shadow.mapSize.height = 512;
+            headPivot.add(spotLight);
+            headPivot.add(spotLight.target);
+
+            const floorGlowMat = new THREE.MeshBasicMaterial({
+                color: config.accentHex,
+                map: glowTex,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+            const floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), floorGlowMat);
+            floorGlow.rotation.x = -Math.PI / 2;
+            floorGlow.position.set(0, 0.012, 0.4);
+            rigGroup.add(floorGlow);
+
+            scene.add(rigGroup);
+
+            return {
+                config,
+                rigGroup,
+                headPivot,
+                levRings,
+                bulbMat,
+                innerReflectorMat,
+                rimEdgeMat,
+                rayMat,
+                spotLight,
+                floorGlowMat
+            };
+        }
+
+        /**
+         * Extrude 3D Futuristic Cyber-Tech Vector Letterforms for "VISHION LABS"
+         * Clones materials per character so each letter can fade and pulse independently
+         */
+        function buildTechCharMesh(char, scale, depth, baseMaterials) {
+            const shapes = [];
+            const s = scale;
+
+            const makePoly = (pts, holes = []) => {
+                const shape = new THREE.Shape();
+                shape.moveTo(pts[0][0] * s, pts[0][1] * s);
+                for (let i = 1; i < pts.length; i++) {
+                    shape.lineTo(pts[i][0] * s, pts[i][1] * s);
+                }
+                shape.closePath();
+
+                holes.forEach(hPts => {
+                    const hole = new THREE.Path();
+                    hole.moveTo(hPts[0][0] * s, hPts[0][1] * s);
+                    for (let j = 1; j < hPts.length; j++) {
+                        hole.lineTo(hPts[j][0] * s, hPts[j][1] * s);
+                    }
+                    hole.closePath();
+                    shape.holes.push(hole);
+                });
+                return shape;
+            };
+
+            switch (char) {
+                case 'V':
+                    shapes.push(makePoly([
+                        [-0.38, 0.50], [-0.18, 0.50], [0.0, -0.18],
+                        [0.18, 0.50], [0.38, 0.50], [0.10, -0.50], [-0.10, -0.50]
+                    ]));
+                    break;
+                case 'I':
+                    shapes.push(makePoly([
+                        [-0.11, 0.50], [0.11, 0.50], [0.11, -0.50], [-0.11, -0.50]
+                    ]));
+                    break;
+                case 'S':
+                    shapes.push(makePoly([
+                        [0.34, 0.50], [-0.24, 0.50], [-0.36, 0.36], [-0.36, 0.06],
+                        [-0.22, -0.06], [0.16, -0.06], [0.16, -0.30], [-0.34, -0.30],
+                        [-0.34, -0.50], [0.24, -0.50], [0.36, -0.36], [0.36, -0.02],
+                        [0.22, 0.12], [-0.16, 0.12], [-0.16, 0.30], [0.34, 0.30]
+                    ]));
+                    break;
+                case 'H':
+                    shapes.push(makePoly([
+                        [-0.36, 0.50], [-0.16, 0.50], [-0.16, 0.10], [0.16, 0.10],
+                        [0.16, 0.50], [0.36, 0.50], [0.36, -0.50], [0.16, -0.50],
+                        [0.16, -0.10], [-0.16, -0.10], [-0.16, -0.50], [-0.36, -0.50]
+                    ]));
+                    break;
+                case 'N':
+                    shapes.push(makePoly([
+                        [-0.36, -0.50], [-0.36, 0.50], [-0.16, 0.50], [0.16, -0.14],
+                        [0.16, 0.50], [0.36, 0.50], [0.36, -0.50], [0.16, -0.50],
+                        [-0.16, 0.14], [-0.16, -0.50]
+                    ]));
+                    break;
+                case 'L':
+                    shapes.push(makePoly([
+                        [-0.32, 0.50], [-0.10, 0.50], [-0.10, -0.28],
+                        [0.34, -0.28], [0.34, -0.50], [-0.32, -0.50]
+                    ]));
+                    break;
+                case 'A':
+                    shapes.push(makePoly(
+                        [
+                            [-0.12, 0.50], [0.12, 0.50], [0.40, -0.50], [0.18, -0.50],
+                            [0.11, -0.22], [-0.11, -0.22], [-0.18, -0.50], [-0.40, -0.50]
+                        ],
+                        [
+                            [[0.0, 0.24], [-0.07, -0.04], [0.07, -0.04]]
+                        ]
+                    ));
+                    break;
+                case 'B':
+                    shapes.push(makePoly(
+                        [
+                            [-0.34, 0.50], [0.20, 0.50], [0.34, 0.36], [0.34, 0.10],
+                            [0.22, 0.0], [0.36, -0.12], [0.36, -0.36], [0.22, -0.50], [-0.34, -0.50]
+                        ],
+                        [
+                            [[-0.14, 0.32], [0.12, 0.32], [0.12, 0.10], [-0.14, 0.10]],
+                            [[-0.14, -0.08], [0.14, -0.08], [0.14, -0.32], [-0.14, -0.32]]
+                        ]
+                    ));
+                    break;
+                default:
+                    shapes.push(makePoly([
+                        [-0.25, 0.50], [0.25, 0.50], [0.25, -0.50], [-0.25, -0.50]
+                    ]));
+            }
+
+            const extrudeSettings = {
+                depth: depth,
+                bevelEnabled: true,
+                bevelSegments: 3,
+                steps: 1,
+                bevelSize: 0.024 * s,
+                bevelThickness: 0.024 * s
+            };
+
+            const geo = new THREE.ExtrudeGeometry(shapes, extrudeSettings);
+            geo.center();
+
+            const charMaterials = baseMaterials.map(m => {
+                const cloned = m.clone();
+                cloned.transparent = true;
+                cloned.opacity = 0;
+                cloned.depthWrite = false;
+                cloned.userData = {
+                    baseOpacity: 1.0,
+                    baseEmissive: m.userData ? m.userData.baseEmissive : 0.4
+                };
+                return cloned;
+            });
+
+            const mesh = new THREE.Mesh(geo, charMaterials);
+            mesh.castShadow = true;
+            return mesh;
+        }
+
+        /**
+         * Build 3D Cinema Video Camera Assembly for the 'O' in VISHION
+         * Includes Camera Body, Matte Box Hood, Top Handle, Dual Cinema Reels, Red REC Light & Lens
+         */
+        function createCameraLensO(radius) {
+            const lensGroup = new THREE.Group();
+
+            const registerLensMat = (mat, baseOpacity = 1.0, baseEmissive = 0.0) => {
+                mat.transparent = true;
+                mat.opacity = 0;
+                mat.depthWrite = false;
+                mat.userData = { baseOpacity, baseEmissive };
+                return mat;
+            };
+
+            const bodyMat = registerLensMat(new THREE.MeshStandardMaterial({
+                color: 0x0b0f17,
+                roughness: 0.26,
+                metalness: 0.90
+            }), 1.0, 0.0);
+
+            const chromeRingMat = registerLensMat(new THREE.MeshStandardMaterial({
+                color: 0xe2e8f0,
+                roughness: 0.16,
+                metalness: 0.96
+            }), 1.0, 0.0);
+
+            const cyanRingMat = registerLensMat(new THREE.MeshStandardMaterial({
+                color: 0x00f0ff,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 1.25,
+                roughness: 0.2,
+                metalness: 0.8
+            }), 1.0, 1.25);
+
+            const redRingMat = registerLensMat(new THREE.MeshStandardMaterial({
+                color: 0xff003c,
+                emissive: 0xff003c,
+                emissiveIntensity: 1.4,
+                roughness: 0.2,
+                metalness: 0.8
+            }), 1.0, 1.4);
+
+            const glassOpticMat = registerLensMat(new THREE.MeshStandardMaterial({
+                color: 0x041c32,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 0.55,
+                roughness: 0.05,
+                metalness: 0.96
+            }), 0.88, 0.55);
+
+            // 1. Main Video Camera Body Chassis (Rounded Tech Box Silhouette)
+            const mainChassis = new THREE.Mesh(
+                new THREE.BoxGeometry(radius * 1.48, radius * 1.04, 0.42),
+                bodyMat
+            );
+            mainChassis.position.set(0, -radius * 0.04, -0.06);
+            lensGroup.add(mainChassis);
+
+            // Cyan Tech Frame Trim around the Video Camera Body
+            const bodyEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(radius * 1.50, radius * 1.06, 0.43));
+            const bodyWire = new THREE.LineSegments(bodyEdges, registerLensMat(new THREE.LineBasicMaterial({
+                color: 0x00f0ff
+            }), 0.9, 0));
+            bodyWire.position.copy(mainChassis.position);
+            lensGroup.add(bodyWire);
+
+            // 2. Top Dual Film / Media Reels (Classic Cinema Video Camera Profile)
+            [-radius * 0.36, radius * 0.36].forEach((rx, idx) => {
+                const reelGroup = new THREE.Group();
+                reelGroup.position.set(rx, radius * 0.64, -0.08);
+
+                const reelDisc = new THREE.Mesh(
+                    new THREE.CylinderGeometry(radius * 0.30, radius * 0.30, 0.14, 24),
+                    bodyMat
+                );
+                reelDisc.rotation.x = Math.PI / 2;
+                reelGroup.add(reelDisc);
+
+                const reelRim = new THREE.Mesh(
+                    new THREE.TorusGeometry(radius * 0.30, 0.018, 10, 24),
+                    idx === 0 ? cyanRingMat : redRingMat
+                );
+                reelRim.position.z = 0.07;
+                reelGroup.add(reelRim);
+
+                const reelHub = new THREE.Mesh(
+                    new THREE.CylinderGeometry(radius * 0.09, radius * 0.09, 0.16, 16),
+                    chromeRingMat
+                );
+                reelHub.rotation.x = Math.PI / 2;
+                reelGroup.add(reelHub);
+
+                lensGroup.add(reelGroup);
+            });
+
+            // 3. Top Cinema Carry Handle & Side Viewfinder Monitor
+            const handlePostL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.06), chromeRingMat);
+            handlePostL.position.set(-radius * 0.24, radius * 0.56, 0.08);
+            const handlePostR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.06), chromeRingMat);
+            handlePostR.position.set(radius * 0.24, radius * 0.56, 0.08);
+            const handleBar = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.62, 0.055, 0.07), cyanRingMat);
+            handleBar.position.set(0, radius * 0.66, 0.08);
+            lensGroup.add(handlePostL, handlePostR, handleBar);
+
+            // Side Articulated Viewfinder / Shotgun Mic Unit
+            const sideViewfinder = new THREE.Mesh(
+                new THREE.BoxGeometry(radius * 0.22, radius * 0.34, 0.22),
+                bodyMat
+            );
+            sideViewfinder.position.set(-radius * 0.86, radius * 0.12, 0.02);
+            lensGroup.add(sideViewfinder);
+
+            const vfScreen = new THREE.Mesh(
+                new THREE.PlaneGeometry(radius * 0.15, radius * 0.24),
+                cyanRingMat
+            );
+            vfScreen.position.set(-radius * 0.86, radius * 0.12, 0.135);
+            lensGroup.add(vfScreen);
+
+            // Glowing Red "REC" Tally Indicator Light on Top-Right Front Corner
+            const recLight = new THREE.Mesh(
+                new THREE.SphereGeometry(radius * 0.09, 16, 16),
+                redRingMat
+            );
+            recLight.position.set(radius * 0.54, radius * 0.32, 0.17);
+            lensGroup.add(recLight);
+
+            // 4. Front Cinema Matte-Box Sun Hood & Multi-Element Video Lens Barrel
+            const outerBarrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(radius * 0.64, radius * 0.68, 0.36, 36),
+                bodyMat
+            );
+            outerBarrel.rotation.x = Math.PI / 2;
+            outerBarrel.position.set(0, -radius * 0.04, 0.16);
+            lensGroup.add(outerBarrel);
+
+            // Rectangular Cinema Matte Box Hood around the front of the lens
+            const matteBoxGroup = new THREE.Group();
+            matteBoxGroup.position.set(0, -radius * 0.04, 0.34);
+
+            const mbWidth = radius * 1.32;
+            const mbHeight = radius * 0.96;
+            const mbThick = 0.045;
+            const mbDepth = 0.14;
+
+            const topHood = new THREE.Mesh(new THREE.BoxGeometry(mbWidth, mbThick, mbDepth), bodyMat);
+            topHood.position.y = mbHeight * 0.5;
+            const botHood = new THREE.Mesh(new THREE.BoxGeometry(mbWidth, mbThick, mbDepth), bodyMat);
+            botHood.position.y = -mbHeight * 0.5;
+            const leftHood = new THREE.Mesh(new THREE.BoxGeometry(mbThick, mbHeight + mbThick, mbDepth), bodyMat);
+            leftHood.position.x = -mbWidth * 0.5;
+            const rightHood = new THREE.Mesh(new THREE.BoxGeometry(mbThick, mbHeight + mbThick, mbDepth), bodyMat);
+            rightHood.position.x = mbWidth * 0.5;
+            matteBoxGroup.add(topHood, botHood, leftHood, rightHood);
+
+            // Glowing Cyan Matte-Box Front Outline Frame
+            const mbEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(mbWidth + 0.02, mbHeight + 0.02, 0.02));
+            const mbOutline = new THREE.LineSegments(mbEdges, registerLensMat(new THREE.LineBasicMaterial({
+                color: 0x00f0ff
+            }), 1.0, 0));
+            mbOutline.position.z = mbDepth * 0.5;
+            matteBoxGroup.add(mbOutline);
+
+            lensGroup.add(matteBoxGroup);
+
+            // Cyan & Crimson Anodized Focus Rings inside the Matte Box
+            const cyanRing = new THREE.Mesh(
+                new THREE.TorusGeometry(radius * 0.54, 0.024, 12, 48),
+                cyanRingMat
+            );
+            cyanRing.position.set(0, -radius * 0.04, 0.35);
+            lensGroup.add(cyanRing);
+
+            const redRing = new THREE.Mesh(
+                new THREE.TorusGeometry(radius * 0.44, 0.016, 12, 48),
+                redRingMat
+            );
+            redRing.position.set(0, -radius * 0.04, 0.36);
+            lensGroup.add(redRing);
+
+            // Rotating Segmented Diagnostic Ring
+            cameraLensDiagnosticRing = new THREE.Group();
+            cameraLensDiagnosticRing.position.set(0, -radius * 0.04, 0.37);
+            for (let i = 0; i < 4; i++) {
+                const arcMesh = new THREE.Mesh(
+                    new THREE.TorusGeometry(radius * 0.49, 0.012, 8, 20, Math.PI * 0.28),
+                    i % 2 === 0 ? cyanRingMat : chromeRingMat
+                );
+                arcMesh.rotation.z = (i * Math.PI) / 2;
+                cameraLensDiagnosticRing.add(arcMesh);
+            }
+            lensGroup.add(cameraLensDiagnosticRing);
+
+            // 8-Blade Mechanical Camera Aperture Iris
+            cameraLensIrisGroup = new THREE.Group();
+            cameraLensIrisGroup.position.set(0, -radius * 0.04, 0.29);
+            const bladeCount = 8;
+            for (let b = 0; b < bladeCount; b++) {
+                const ang = (b / bladeCount) * Math.PI * 2;
+                const blade = new THREE.Mesh(
+                    new THREE.BoxGeometry(radius * 0.30, radius * 0.12, 0.02),
+                    chromeRingMat
+                );
+                blade.position.set(
+                    Math.cos(ang) * radius * 0.26,
+                    Math.sin(ang) * radius * 0.26,
+                    b * 0.002
+                );
+                blade.rotation.z = ang + 0.62;
+                cameraLensIrisGroup.add(blade);
+            }
+            lensGroup.add(cameraLensIrisGroup);
+
+            // Curved Multi-Coated Front Glass Optic Element
+            const frontGlass = new THREE.Mesh(
+                new THREE.SphereGeometry(radius * 0.42, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.34),
+                glassOpticMat
+            );
+            frontGlass.rotation.x = Math.PI / 2;
+            frontGlass.position.set(0, -radius * 0.04, 0.22);
+            lensGroup.add(frontGlass);
+
+            return lensGroup;
+        }
+
+        /**
+         * Apply Per-Character Opacity Fade & Dynamic Emissive Pulse
+         */
+        function applyCharacterFade(rootObj, alpha, glowBoost = 0) {
+            rootObj.traverse(node => {
+                if ((!node.isMesh && !node.isLineSegments) || !node.material) return;
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                mats.forEach(mat => {
+                    const baseOp = (mat.userData && typeof mat.userData.baseOpacity === 'number')
+                        ? mat.userData.baseOpacity
+                        : 1.0;
+                    mat.transparent = true;
+                    mat.opacity = clamp(baseOp * alpha, 0, 1);
+                    mat.depthWrite = alpha > 0.92 && baseOp > 0.92;
+
+                    if (mat.userData && typeof mat.userData.baseEmissive === 'number') {
+                        mat.emissiveIntensity = (mat.userData.baseEmissive + glowBoost) * alpha;
+                    }
+                });
+            });
+        }
+
+        /**
+         * Build Futuristic "VISHION LABS" Assembly on the RIGHT SIDE of the 16:9 Stage
+         * Includes a 3D Laser Scan-Sweep Bar and 1-Second Repeating Video Camera Outline Pulse
+         */
+        function buildVishionLabsTechTypography() {
+            brandGroup = new THREE.Group();
+            brandCharacters = [];
+            techMarkers = [];
+            holoBrackets = [];
+
+            const frontWhiteMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 0.16,
+                roughness: 0.20,
+                metalness: 0.32
+            });
+            frontWhiteMat.userData = { baseEmissive: 0.16 };
+
+            const sideTechMat = new THREE.MeshStandardMaterial({
+                color: 0x071224,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 0.78,
+                roughness: 0.24,
+                metalness: 0.82
+            });
+            sideTechMat.userData = { baseEmissive: 0.78 };
+
+            const labsRedMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0xff003c,
+                emissiveIntensity: 0.45,
+                roughness: 0.20,
+                metalness: 0.35
+            });
+            labsRedMat.userData = { baseEmissive: 0.45 };
+
+            // Row 1: V I S H I [3D CAMERA LENS O] N
+            const row1Group = new THREE.Group();
+            const vishionLayout = [
+                { char: 'V', x: -3.28 },
+                { char: 'I', x: -2.44 },
+                { char: 'S', x: -1.62 },
+                { char: 'H', x: -0.64 },
+                { char: 'I', x:  0.22 },
+                { char: 'O_LENS', x: 1.24 },
+                { char: 'N', x:  2.38 }
+            ];
+
+            vishionLayout.forEach((item, idx) => {
+                let targetObj;
+                const isLens = item.char === 'O_LENS';
+                if (isLens) {
+                    targetObj = createCameraLensO(0.64);
+                    targetObj.position.set(item.x, 0, 0.04);
+                    cameraLensObject = targetObj;
+                } else {
+                    targetObj = buildTechCharMesh(item.char, 1.0, 0.32, [frontWhiteMat, sideTechMat]);
+                    targetObj.position.set(item.x, 0, 0);
+                }
+                row1Group.add(targetObj);
+                brandCharacters.push({
+                    mesh: targetObj,
+                    isLens: isLens,
+                    baseX: item.x,
+                    baseZ: isLens ? 0.04 : 0,
+                    baseY: 0,
+                    index: idx
+                });
+            });
+
+            row1Group.position.set(0.38, 0.64, 0);
+            brandGroup.add(row1Group);
+
+            // Row 2: "L A B S" flanked by Cyan & Crimson Neon Telemetry Bars
+            const row2Group = new THREE.Group();
+            const labsLayout = [
+                { char: 'L', x: -1.26 },
+                { char: 'A', x: -0.42 },
+                { char: 'B', x:  0.44 },
+                { char: 'S', x:  1.30 }
+            ];
+
+            labsLayout.forEach((item, idx) => {
+                const mesh = buildTechCharMesh(item.char, 0.58, 0.22, [labsRedMat, sideTechMat]);
+                mesh.position.set(item.x, 0, 0);
+                row2Group.add(mesh);
+                brandCharacters.push({
+                    mesh: mesh,
+                    isLens: false,
+                    baseX: item.x,
+                    baseZ: 0,
+                    baseY: 0,
+                    index: idx + 7
+                });
+            });
+
+            const leftCyanBarMat = new THREE.MeshStandardMaterial({
+                color: 0x00f0ff,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 1.2,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const leftCyanBar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.065, 0.14), leftCyanBarMat);
+            leftCyanBar.position.set(-2.42, 0, 0);
+            row2Group.add(leftCyanBar);
+
+            const rightRedBarMat = new THREE.MeshStandardMaterial({
+                color: 0xff003c,
+                emissive: 0xff003c,
+                emissiveIntensity: 1.2,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const rightRedBar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.065, 0.14), rightRedBarMat);
+            rightRedBar.position.set(2.44, 0, 0);
+            row2Group.add(rightRedBar);
+
+            brandGroup.userData.accentBarMats = [leftCyanBarMat, rightRedBarMat];
+
+            row2Group.position.set(0, -0.55, 0.05);
+            brandGroup.add(row2Group);
+
+            // 3D Laser Scan-Sweep Beam & 1-Second Repeating Video Camera Outline Pulse
+            laserScanMat = new THREE.MeshBasicMaterial({
+                color: 0x00f0ff,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+            laserScanBar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.85, 0.65), laserScanMat);
+            laserScanBar.position.set(-3.6, 0.15, 0.18);
+            brandGroup.add(laserScanBar);
+
+            // Build a Video Camera Silhouette Outline that emits outward every 1.0 second
+            lensPulseMat = new THREE.MeshBasicMaterial({
+                color: 0x00f0ff,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending
+            });
+
+            lensPulseRing = new THREE.Group();
+            // Outer camera chassis outline frame
+            const camOutlineShape = new THREE.Shape();
+            const cw = 0.52, ch = 0.38;
+            camOutlineShape.moveTo(-cw, -ch);
+            camOutlineShape.lineTo(cw, -ch);
+            camOutlineShape.lineTo(cw, ch);
+            camOutlineShape.lineTo(-cw, ch);
+            camOutlineShape.closePath();
+
+            const camHole = new THREE.Path();
+            const hw = 0.46, hh = 0.32;
+            camHole.moveTo(-hw, -hh);
+            camHole.lineTo(hw, -hh);
+            camHole.lineTo(hw, hh);
+            camHole.lineTo(-hw, hh);
+            camHole.closePath();
+            camOutlineShape.holes.push(camHole);
+
+            const frameOutlineMesh = new THREE.Mesh(new THREE.ShapeGeometry(camOutlineShape), lensPulseMat);
+            lensPulseRing.add(frameOutlineMesh);
+
+            // Inner circular lens outline inside the expanding camera frame
+            const innerRingOutline = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.31, 36), lensPulseMat);
+            lensPulseRing.add(innerRingOutline);
+
+            // Top dual reel outlines on the expanding camera silhouette
+            [-0.22, 0.22].forEach(rx => {
+                const reelOutline = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.18, 24), lensPulseMat);
+                reelOutline.position.set(rx, ch + 0.14, 0);
+                lensPulseRing.add(reelOutline);
+            });
+
+            lensPulseRing.position.set(1.62, 0.62, 0.42);
+            brandGroup.add(lensPulseRing);
+
+            // Subtle 3D Holographic HUD Framing Brackets around VISHION LABS
+            function createCornerBracket3D(w, h, thickness, mat) {
+                const g = new THREE.Group();
+                const hBar = new THREE.Mesh(new THREE.BoxGeometry(w, thickness, thickness), mat);
+                hBar.position.x = w * 0.5;
+                const vBar = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, thickness), mat);
+                vBar.position.y = -h * 0.5;
+                g.add(hBar, vBar);
+                return g;
+            }
+
+            const holoCyanMat = new THREE.MeshBasicMaterial({
+                color: 0x00f0ff,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const holoRedMat = new THREE.MeshBasicMaterial({
+                color: 0xff003c,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+
+            const tlBracket = createCornerBracket3D(0.75, 0.55, 0.04, holoCyanMat);
+            tlBracket.position.set(-3.45, 1.48, -0.1);
+            brandGroup.add(tlBracket);
+
+            const brBracket = createCornerBracket3D(0.75, 0.55, 0.04, holoRedMat);
+            brBracket.rotation.z = Math.PI;
+            brBracket.position.set(3.48, -1.08, -0.1);
+            brandGroup.add(brBracket);
+
+            holoBrackets.push(holoCyanMat, holoRedMat);
+
+            // Flanking '+' & '*' Tech Reticles
+            const cyanMarkerMat = new THREE.MeshStandardMaterial({
+                color: 0x00f0ff,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 1.15,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const redMarkerMat = new THREE.MeshStandardMaterial({
+                color: 0xff003c,
+                emissive: 0xff003c,
+                emissiveIntensity: 1.15,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const whiteMarkerMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0xffffff,
+                emissiveIntensity: 0.95,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+
+            function createPlusSymbol(size, mat) {
+                const g = new THREE.Group();
+                const bar1 = new THREE.Mesh(new THREE.BoxGeometry(size, size * 0.22, size * 0.22), mat);
+                const bar2 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.22, size, size * 0.22), mat);
+                g.add(bar1, bar2);
+                return g;
+            }
+
+            function createAsteriskSymbol(size, mat) {
+                const g = new THREE.Group();
+                for (let k = 0; k < 3; k++) {
+                    const arm = new THREE.Mesh(new THREE.BoxGeometry(size, size * 0.18, size * 0.18), mat);
+                    arm.rotation.z = (k * Math.PI) / 3;
+                    g.add(arm);
+                }
+                return g;
+            }
+
+            const markerConfigs = [
+                { mesh: createPlusSymbol(0.44, cyanMarkerMat), mat: cyanMarkerMat, pos: [-3.78, 1.10, 0.2], axis: 'z', speed: 1.2 },
+                { mesh: createAsteriskSymbol(0.40, whiteMarkerMat), mat: whiteMarkerMat, pos: [-3.58, -0.62, 0.15], axis: 'z', speed: -1.45 },
+                { mesh: createAsteriskSymbol(0.44, redMarkerMat), mat: redMarkerMat, pos: [3.82, 1.08, 0.2], axis: 'z', speed: 1.35 },
+                { mesh: createPlusSymbol(0.38, cyanMarkerMat), mat: cyanMarkerMat, pos: [3.58, -0.64, 0.15], axis: 'z', speed: -1.1 }
+            ];
+
+            markerConfigs.forEach(m => {
+                m.mesh.position.set(...m.pos);
+                brandGroup.add(m.mesh);
+                techMarkers.push(m);
+            });
+
+            // Ensure all typography meshes render cleanly in front of background studio haze
+            brandGroup.traverse(node => {
+                if (node.isMesh) {
+                    node.renderOrder = 10;
+                }
+            });
+
+            // Positioned close to the screen in the FOREGROUND on the RIGHT SIDE, completely in front of the light rays
+            brandGroup.position.set(1.95, 2.88, 5.65);
+            brandGroup.rotation.set(0, -0.16, 0);
+            brandGroup.scale.set(0.65, 0.65, 0.65);
+            brandGroup.visible = false;
+
+            scene.add(brandGroup);
+        }
+
+        /**
+         * Initialize Realistic Commercial Studio in 16:9 Aspect Ratio
+         */
+        function initStudioEnvironment() {
+            const width = aspectFrame.clientWidth || window.innerWidth;
+            const height = aspectFrame.clientHeight || (width * 9 / 16);
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x030508);
+            scene.fog = new THREE.FogExp2(0x030508, 0.016);
+
+            camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 120);
+            camera.position.set(0, 3.55, 15.6);
+
+            renderer = new THREE.WebGLRenderer({
+                canvas: canvas,
+                antialias: true,
+                powerPreference: 'high-performance'
+            });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.24;
+
+            // Realistic Studio Concrete Floor
+            const cyberFloorTex = createCyberFloorTexture();
+            const floorMat = new THREE.MeshStandardMaterial({
+                color: 0x070a10,
+                map: cyberFloorTex,
+                roughness: 0.22,
+                metalness: 0.78
+            });
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Subtle Stage Floor Focus Markers on Right Side under VISHION LABS
+            stageTelemetryRing = new THREE.Group();
+            const outerRingGeo = new THREE.RingGeometry(3.45, 3.50, 64);
+            outerRingGeo.rotateX(-Math.PI / 2);
+            const outerRingMat = new THREE.MeshBasicMaterial({
+                color: 0x00f0ff,
+                transparent: true,
+                opacity: 0.28,
+                side: THREE.DoubleSide
+            });
+            stageTelemetryRing.add(new THREE.Mesh(outerRingGeo, outerRingMat));
+
+            const innerRingGeo = new THREE.RingGeometry(2.15, 2.19, 64);
+            innerRingGeo.rotateX(-Math.PI / 2);
+            const innerRingMat = new THREE.MeshBasicMaterial({
+                color: 0xff003c,
+                transparent: true,
+                opacity: 0.24,
+                side: THREE.DoubleSide
+            });
+            stageTelemetryRing.add(new THREE.Mesh(innerRingGeo, innerRingMat));
+            stageTelemetryRing.position.set(1.85, 0.008, 3.2);
+            scene.add(stageTelemetryRing);
+
+            // Realistic Curved Studio Cyclorama Backdrop Wall
+            const wallMat = new THREE.MeshStandardMaterial({
+                color: 0x04060a,
+                roughness: 0.76,
+                metalness: 0.18
+            });
+            const backWall = new THREE.Mesh(new THREE.PlaneGeometry(80, 36), wallMat);
+            backWall.position.set(0, 18, -14);
+            backWall.receiveShadow = true;
+            scene.add(backWall);
+
+            backWallRimBar = new THREE.Mesh(
+                new THREE.BoxGeometry(28, 0.04, 0.06),
+                new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0 })
+            );
+            backWallRimBar.position.set(0, 5.4, -13.92);
+            scene.add(backWallRimBar);
+
+            // Studio Lighting Setup
+            ambientLight = new THREE.AmbientLight(0x0c1222, 0.26);
+            scene.add(ambientLight);
+
+            rimLightBlue = new THREE.DirectionalLight(0x00f0ff, 0);
+            rimLightBlue.position.set(-11, 8, -7);
+            scene.add(rimLightBlue);
+
+            rimLightRed = new THREE.DirectionalLight(0xff003c, 0);
+            rimLightRed.position.set(11, 8, -7);
+            scene.add(rimLightRed);
+
+            rightStageKeyLight = new THREE.PointLight(0xffffff, 0, 26, 1.25);
+            rightStageKeyLight.position.set(2.2, 3.8, 9.6);
+            scene.add(rightStageKeyLight);
+
+            // Atmospheric Studio Haze Particles
+            const dustCount = 300;
+            const dustGeo = new THREE.BufferGeometry();
+            const dustPositions = new Float32Array(dustCount * 3);
+            const dustColors = new Float32Array(dustCount * 3);
+            const cCyan = new THREE.Color(0x00f0ff);
+            const cRed = new THREE.Color(0xff003c);
+            const cWhite = new THREE.Color(0xffffff);
+
+            for (let i = 0; i < dustCount; i++) {
+                const x = (Math.random() - 0.5) * 24;
+                dustPositions[i * 3] = x;
+                dustPositions[i * 3 + 1] = Math.random() * 8.5 + 0.35;
+                dustPositions[i * 3 + 2] = (Math.random() - 0.5) * 16;
+
+                const pick = x < -2.0 ? cCyan : (x > 2.0 ? cRed : cWhite);
+                dustColors[i * 3] = pick.r;
+                dustColors[i * 3 + 1] = pick.g;
+                dustColors[i * 3 + 2] = pick.b;
+            }
+            dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+            dustGeo.setAttribute('color', new THREE.BufferAttribute(dustColors, 3));
+
+            const dustMat = new THREE.PointsMaterial({
+                size: 0.05,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+            dustParticles = new THREE.Points(dustGeo, dustMat);
+            scene.add(dustParticles);
+
+            // 4 Realistic Studio Umbrella Rigs positioned right at the LEFT and RIGHT EDGES of the 16:9 viewport
+            const reflectorTex = createHolographicHexReflectorTexture();
+            const glowTex = createRadialGlowTexture();
+            const lightConfigs = [
+                {
+                    id: 'left-edge-front',
+                    basePos: new THREE.Vector3(-8.35, 0, 1.35),
+                    standHeight: 3.35,
+                    aimTarget: new THREE.Vector3(0.4, 2.35, -2.4),
+                    beamHex: 0x00f0ff,   // Electric Cyan-Blue
+                    accentHex: 0x00f0ff,
+                    flickerSeed: 1.7,
+                    castShadow: true
+                },
+                {
+                    id: 'left-edge-back',
+                    basePos: new THREE.Vector3(-7.75, 0, -2.75),
+                    standHeight: 4.55,
+                    aimTarget: new THREE.Vector3(0.8, 2.55, -3.2),
+                    beamHex: 0xdff9ff,   // Cool Studio Daylight White
+                    accentHex: 0x00f0ff,
+                    flickerSeed: 4.3,
+                    castShadow: false
+                },
+                {
+                    id: 'right-edge-front',
+                    basePos: new THREE.Vector3(8.35, 0, 1.35),
+                    standHeight: 3.35,
+                    aimTarget: new THREE.Vector3(-0.4, 2.35, -2.4),
+                    beamHex: 0xff003c,   // Crimson Red
+                    accentHex: 0xff003c,
+                    flickerSeed: 7.1,
+                    castShadow: true
+                },
+                {
+                    id: 'right-edge-back',
+                    basePos: new THREE.Vector3(7.75, 0, -2.75),
+                    standHeight: 4.55,
+                    aimTarget: new THREE.Vector3(-0.2, 2.55, -3.2),
+                    beamHex: 0xffe8ec,   // Warm Studio Key White
+                    accentHex: 0xff003c,
+                    flickerSeed: 9.8,
+                    castShadow: false
+                }
+            ];
+
+            studioLights = lightConfigs.map(cfg => createFuturisticUmbrellaRig(cfg, reflectorTex, glowTex));
+            buildVishionLabsTechTypography();
+
+            setupEventListeners();
+            animate();
+        }
+
+        /**
+         * Master 4-Second Timeline Choreographer:
+         * 0.0s - 1.2s (0% - 30%)  : PHASE 01 // STROBE IGNITION (Realistic capacitor flash flicker at frame edges)
+         * 1.2s - 2.2s (30% - 55%) : PHASE 02 // STUDIO ILLUMINATION (Full volumetric beams lock onto right stage)
+         * 2.2s - 4.0s (55% - 100%): PHASE 03 // VISHION LABS KINETIC REVEAL (Right-side 3D flip-and-lock + laser scan + 1s camera outline)
+         */
+        function updateSceneTimeline(p, time) {
+            // Phase 1 & Phase 2: Edge Studio Umbrella Strobe Flicker -> Full Volumetric Illumination
+            let globalLightPower = 0;
+
+            studioLights.forEach((rig) => {
+                rig.headPivot.lookAt(rig.config.aimTarget);
+
+                const seed = rig.config.flickerSeed;
+                let power = 0;
+
+                if (p < 0.30) {
+                    const phase = p / 0.30;
+                    const wave1 = Math.sin(time * 44.0 + seed * 7.0);
+                    const wave2 = Math.cos(time * 68.0 + seed * 13.0);
+                    const spike = (wave1 * wave2) > 0.10 ? 1.0 : 0.04;
+                    const envelope = 0.25 + phase * 0.75;
+                    power = spike * envelope;
+                } else if (p < 0.55) {
+                    const ramp = easeInOutCubic((p - 0.30) / 0.25);
+                    power = lerp(0.55, 1.0, ramp);
+                } else {
+                    power = 0.98 + Math.sin(time * 8.0 + seed) * 0.02;
+                }
+
+                globalLightPower += power * 0.25;
+
+                rig.bulbMat.emissiveIntensity = power * 4.2;
+                rig.innerReflectorMat.emissiveIntensity = power * 1.65;
+                rig.rimEdgeMat.emissiveIntensity = power * 1.5;
+                rig.rayMat.uniforms.uIntensity.value = power * 1.18;
+                rig.rayMat.uniforms.uTime.value = time;
+                rig.spotLight.intensity = power * 5.6;
+                rig.floorGlowMat.opacity = power * 0.36;
+            });
+
+            ambientLight.intensity = lerp(0.22, 1.02, globalLightPower);
+            rimLightBlue.intensity = lerp(0.0, 1.55, globalLightPower);
+            rimLightRed.intensity = lerp(0.0, 1.55, globalLightPower);
+            rightStageKeyLight.intensity = lerp(0.0, 2.85, globalLightPower);
+            backWallRimBar.material.opacity = lerp(0.0, 0.55, globalLightPower);
+            dustParticles.material.opacity = lerp(0.0, 0.54, globalLightPower);
+
+            if (stageTelemetryRing) {
+                stageTelemetryRing.rotation.y = time * 0.08;
+            }
+
+            // Phase 3 (55% -> 100%): Right-Side VISHION LABS 3D Kinetic Flip-Lock, Laser Scan-Sweep & Continuous Optical Wave
+            const revealNorm = clamp((p - 0.55) / 0.45, 0, 1);
+
+            if (revealNorm > 0.001) {
+                brandGroup.visible = true;
+
+                // 1. Horizontal Laser Scan-Sweep across the right-side typography during reveal
+                if (laserScanBar && laserScanMat) {
+                    if (revealNorm < 0.92) {
+                        const scanT = clamp(revealNorm / 0.88, 0, 1);
+                        laserScanBar.position.x = lerp(-3.65, 3.85, easeInOutCubic(scanT));
+                        laserScanMat.opacity = Math.sin(scanT * Math.PI) * 0.85;
+                    } else {
+                        laserScanMat.opacity = 0;
+                    }
+                }
+
+                // 2. Per-Character 3D Kinetic Flip-and-Lock Transition + Travelling Wave Animation
+                brandCharacters.forEach((item) => {
+                    const staggerDelay = item.index * 0.048;
+                    const charProgress = clamp((revealNorm - staggerDelay) / (1 - Math.min(staggerDelay, 0.56)), 0, 1);
+                    const fadeEase = easeOutCubic(charProgress);
+                    const snapEase = easeOutBack(charProgress);
+
+                    // Top-to-bottom drop + forward Z snap + 3D kinetic rotation flip into lock
+                    const topDownOffset = (1 - fadeEase) * 1.05;
+                    const zGlide = item.isLens
+                        ? lerp(1.35, 0, fadeEase) // Camera lens 'O' telescopes in from front
+                        : lerp(-1.15, 0, snapEase);
+
+                    const rotYFlip = (1 - fadeEase) * (item.index % 2 === 0 ? 1.45 : -1.45);
+                    const rotXFlip = (1 - fadeEase) * -0.55;
+
+                    // Continuous kinetic wave & optical pulse after characters lock in
+                    const wavePhase = time * 3.4 - item.index * 0.55;
+                    const isLocked = charProgress >= 0.92;
+                    const settledHoverY = isLocked ? Math.sin(wavePhase) * 0.075 : 0;
+                    const settledSurgeZ = isLocked ? Math.cos(wavePhase) * 0.065 : 0;
+                    const settledTiltY = isLocked ? Math.sin(wavePhase) * 0.08 : 0;
+
+                    const shimmerAlpha = isLocked ? (0.92 + 0.08 * Math.sin(wavePhase)) : 1.0;
+                    const charAlpha = clamp(fadeEase * shimmerAlpha, 0, 1);
+                    const glowPulse = isLocked
+                        ? Math.pow(Math.max(0, Math.sin(wavePhase)), 2.0) * 0.65
+                        : (1 - fadeEase) * 0.85;
+
+                    applyCharacterFade(item.mesh, charAlpha, glowPulse);
+                    item.mesh.position.y = item.baseY + topDownOffset + settledHoverY;
+                    item.mesh.position.z = item.baseZ + zGlide + settledSurgeZ;
+                    item.mesh.rotation.y = rotYFlip + settledTiltY;
+                    item.mesh.rotation.x = rotXFlip;
+                    // Dynamic focus scale snap on the 3D Video Camera 'O'
+                    if (item.isLens) {
+                        const lensScale = isLocked
+                            ? 1.0 + Math.sin(time * 2.8) * 0.035
+                            : lerp(0.45, 1.0, snapEase);
+                        item.mesh.scale.set(lensScale, lensScale, lensScale);
+                    }
+                });
+
+                // 3. Video Camera 'O' Outline Pulse Emitting Every 1.0 Second
+                if (lensPulseRing && lensPulseMat) {
+                    const oneSecondCycle = time % 1.0; // Strictly repeats once every 1.0 second
+                    const pulseScale = 1.0 + easeOutCubic(oneSecondCycle) * 1.45;
+                    lensPulseRing.scale.set(pulseScale, pulseScale, 1);
+                    lensPulseRing.position.z = 0.42 + oneSecondCycle * 0.35;
+                    lensPulseMat.opacity = revealNorm > 0.25 ? (1.0 - oneSecondCycle) * 0.92 * revealNorm : 0;
+                }
+
+                // Fade in flanking cyan/crimson telemetry bars
+                if (brandGroup.userData.accentBarMats) {
+                    const barAlpha = easeOutCubic(clamp((revealNorm - 0.20) / 0.6, 0, 1));
+                    brandGroup.userData.accentBarMats.forEach(m => {
+                        m.opacity = barAlpha;
+                        m.depthWrite = barAlpha > 0.92;
+                    });
+                }
+
+                // Fade in holographic HUD framing brackets
+                const bracketAlpha = easeOutCubic(clamp((revealNorm - 0.12) / 0.65, 0, 1));
+                holoBrackets.forEach((bMat, idx) => {
+                    bMat.opacity = bracketAlpha * (0.72 + 0.22 * Math.sin(time * 3.5 + idx));
+                });
+
+                // Animate 3D Camera Lens 'O' internal aperture blades & diagnostic ring
+                if (cameraLensIrisGroup) {
+                    cameraLensIrisGroup.rotation.z = Math.sin(time * 2.2) * 0.48;
+                }
+                if (cameraLensDiagnosticRing) {
+                    cameraLensDiagnosticRing.rotation.z = -time * 1.35;
+                }
+
+                // Rotate & fade in flanking '+' and '*' tech reticles
+                techMarkers.forEach((m, idx) => {
+                    const markerAlpha = easeOutCubic(clamp((revealNorm - idx * 0.06) / 0.55, 0, 1));
+                    m.mesh.rotation[m.axis] = time * m.speed;
+                    const s = lerp(0.3, 1.0, markerAlpha);
+                    m.mesh.scale.set(s, s, s);
+                    if (m.mat) {
+                        m.mat.opacity = markerAlpha * (0.88 + 0.12 * Math.sin(time * 3.2 + idx));
+                        m.mat.depthWrite = markerAlpha > 0.92;
+                    }
+                });
+            } else {
+                brandGroup.visible = false;
+            }
+
+            // Smooth 16:9 Camera Framing keeping edge umbrellas at left/right borders and VISHION LABS on the right
+            state.cameraOrbit.theta = lerp(state.cameraOrbit.theta, state.targetOrbit.theta + state.pointerParallax.x * 0.04, 0.1);
+            state.cameraOrbit.phi = lerp(state.cameraOrbit.phi, state.targetOrbit.phi + state.pointerParallax.y * 0.03, 0.1);
+
+            const baseCamZ = lerp(15.7, 15.2, easeInOutCubic(p));
+            const baseCamY = lerp(3.55, 3.35, easeInOutCubic(p));
+
+            const camX = Math.sin(state.cameraOrbit.theta) * baseCamZ;
+            const camZ = Math.cos(state.cameraOrbit.theta) * baseCamZ;
+            const camY = clamp(baseCamY + state.cameraOrbit.phi * 3.2, 1.5, 8.2);
+
+            camera.position.set(camX, camY, camZ);
+            camera.lookAt(0.35, 2.65, -0.8);
+        }
+
+        /**
+         * Main Render Loop
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = state.clock.getDelta();
+            state.elapsedTime += dt;
+
+            if (state.autoPlay) {
+                state.targetProgress = clamp(state.targetProgress + dt * state.autoPlaySpeed, 0, 1);
+                const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                if (maxScroll > 0) {
+                    window.scrollTo({ top: state.targetProgress * maxScroll, behavior: 'instant' });
+                }
+                if (state.targetProgress >= 1) {
+                    state.autoPlay = false;
+                }
+            }
+
+            // Responsive smoothing so the full transition finishes crisply in 4 seconds
+            state.smoothProgress = lerp(state.smoothProgress, state.targetProgress, 0.24);
+
+            if (dustParticles) {
+                dustParticles.rotation.y = state.elapsedTime * 0.025;
+            }
+
+            updateSceneTimeline(state.smoothProgress, state.elapsedTime);
+            renderer.render(scene, camera);
+        }
+
+        /**
+         * Resize Renderer to Strict 16:9 Container
+         */
+        function handleResize() {
+            const width = aspectFrame.clientWidth;
+            const height = aspectFrame.clientHeight;
+            if (width > 0 && height > 0) {
+                camera.aspect = width / height;
+                camera.updateProjectionMatrix();
+                renderer.setSize(width, height);
+            }
+        }
+
+        /**
+         * Setup Scroll & Pointer Orbit Controls (Clean Screen - No UI Buttons)
+         */
+        function setupEventListeners() {
+            window.addEventListener('scroll', () => {
+                if (state.autoPlay) return;
+                const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                if (maxScroll > 0) {
+                    state.targetProgress = clamp(window.scrollY / maxScroll, 0, 1);
+                }
+            }, { passive: true });
+
+            window.addEventListener('wheel', () => {
+                if (state.autoPlay) state.autoPlay = false;
+            }, { passive: true });
+
+            canvas.addEventListener('pointerdown', (e) => {
+                state.isDragging = true;
+                state.previousMouse = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!state.isDragging) return;
+                const dx = e.clientX - state.previousMouse.x;
+                const dy = e.clientY - state.previousMouse.y;
+                state.previousMouse = { x: e.clientX, y: e.clientY };
+
+                state.targetOrbit.theta = clamp(state.targetOrbit.theta - dx * 0.005, -0.75, 0.75);
+                state.targetOrbit.phi = clamp(state.targetOrbit.phi + dy * 0.004, -0.20, 0.55);
+            });
+
+            window.addEventListener('pointerup', () => {
+                state.isDragging = false;
+            });
+
+            window.addEventListener('resize', handleResize);
+        }
+
+        window.onload = function () {
+            initStudioEnvironment();
+        };
+    </script>
+</body>
+</html>
